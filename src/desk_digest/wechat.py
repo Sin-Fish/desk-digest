@@ -77,15 +77,14 @@ class Window:
     def height(self):
         return self.box[3] - self.box[1]
 
-    # 版面比例（微信 4.x 默认布局，可在 config 覆盖）
-    LIST_END = 0.36   # 左侧会话列表的右边界
-    PANE_START = 0.36
+    # 微信 4.x 的会话列表是固定像素宽（不是按窗口比例），默认 460px @100% 缩放
+    LIST_W = 460
 
     def in_list(self, x: int) -> bool:
-        return x < self.left + self.width * self.LIST_END
+        return x < self.left + self.LIST_W
 
     def in_pane(self, x: int) -> bool:
-        return x >= self.left + self.width * self.PANE_START
+        return x >= self.left + self.LIST_W
 
 
 def open_window(title: str = "微信") -> Window | None:
@@ -135,7 +134,7 @@ def parse_sessions(lines, w: Window) -> list[Session]:
         time_text = ""
         body: list[str] = []
         for t, x, y, ww, hh in rest:
-            if x > w.left + w.width * 0.30 and len(t) <= 12 and (
+            if x > w.left + w.LIST_W * 0.75 and len(t) <= 12 and (
                 ":" in t or "：" in t or "昨" in t or "星" in t or "/" in t
             ):
                 time_text = t
@@ -225,6 +224,39 @@ _TIME_ONLY = re.compile(
 _DATE_ONLY = re.compile(r"^(?:\d{4}年)?\d{1,2}月\d{1,2}日$|^\d{1,2}/\d{1,2}$")
 _JUNK = {"聊天记录", "查看更多消息", "以下为新消息", "消息", "0"}
 
+_SEP = re.compile(
+    r"^(?:(?P<y>\d{4})年)?(?:(?P<m>\d{1,2})月(?P<d>\d{1,2})日|(?P<rel>昨天|前天))?"
+    r"\s*(?P<hh>\d{1,2})[：:](?P<mm>\d{2})$"
+)
+_SLASH = re.compile(r"^(?P<m>\d{1,2})/(?P<d>\d{1,2})$")
+
+
+def parse_day(text: str, today: "date | None" = None):
+    """把时间分隔符解析成日期。解析不出来返回 None。"""
+    from datetime import date, timedelta
+
+    today = today or date.today()
+    t = (text or "").replace(" ", "")
+    if not t:
+        return None
+    m = _SLASH.match(t)
+    if m:
+        try:
+            return date(today.year, int(m.group("m")), int(m.group("d")))
+        except ValueError:
+            return None
+    m = _SEP.match(t)
+    if not m:
+        return None
+    if m.group("rel"):
+        return today - timedelta(days=1 if m.group("rel") == "昨天" else 2)
+    if m.group("m"):
+        try:
+            return date(int(m.group("y") or today.year), int(m.group("m")), int(m.group("d")))
+        except ValueError:
+            return None
+    return today  # 只有 HH:MM，就是今天
+
 
 def _is_time(text: str) -> bool:
     t = text.replace(" ", "")
@@ -236,11 +268,18 @@ def _is_time(text: str) -> bool:
                              r"(?:\d{4}年)?\d{1,2}月\d{1,2}日)?\s*\d{1,2}[：:]\d{2})", t))
 
 
-def read_pane(w: Window | None = None) -> list[Message]:
-    """读当前聊天窗口正文，按行还原「谁说的」。"""
+def read_pane(w: Window | None = None, today_only: bool = True) -> list[Message]:
+    """读当前聊天窗口正文，按行还原「谁说的」。
+
+    today_only：只保留今天（按聊天里的日期分隔符判断），
+    避免把屏幕上的历史消息当成今天的通知。
+    """
+    from datetime import date
+
     w = w or open_window()
     if not w:
         return []
+    today = date.today()
     lines = win.ocr_window(w.title)
     body = [
         ln for ln in lines
@@ -249,11 +288,11 @@ def read_pane(w: Window | None = None) -> list[Message]:
     body.sort(key=lambda t: t[2])
 
     mid = w.left + w.width * 0.60   # 气泡起始位置的分界：左气泡贴左，右气泡更靠右
-    max_sender_w = w.width * 0.22
 
     out: list[Message] = []
     sender = ""
     last_avatar_y = -999
+    cur_day = None  # 分隔符出现前，日期未知，一律不算今天
     for t, x, y, ww, hh in body:
         t = (t or "").strip()
         if not t:
@@ -262,13 +301,21 @@ def read_pane(w: Window | None = None) -> list[Message]:
         if hh >= 40 and ww <= 90 and re.fullmatch(r"[0-9oO|]+", t):
             last_avatar_y = y
             continue
-        if t in _JUNK or _is_time(t):
+        if t in _JUNK:
+            continue
+        if _is_time(t):
+            d = parse_day(t, today)
+            if d:
+                cur_day = d
             continue
         char_w = ww / max(len(t), 1)
         # 群聊发言人：紧跟头像、字更小、很短
         if (y - last_avatar_y) <= 30 and 3 <= len(t) <= 14 and char_w < 18:
             sender = t
             last_avatar_y = -999
+            continue
+        if today_only and cur_day != today:
+            sender = ""
             continue
         out.append(Message(
             text=t, x=x, y=y,

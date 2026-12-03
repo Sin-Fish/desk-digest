@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import wechat, win
+from .wechat import parse_day
 
 DEFAULT_CFG = {
     "wechat_window": "微信",
@@ -60,6 +61,13 @@ def is_ignored(name: str, cfg: dict) -> bool:
     return False
 
 
+def is_today_session(s) -> bool:
+    """会话列表里的时间是不是今天。判断不了就当不是，宁可漏不可错。"""
+    from datetime import date
+    d = parse_day(getattr(s, "time_text", "") or "")
+    return d == date.today()
+
+
 def hit_action(text: str) -> bool:
     if re.search(r"[?？]", text):
         return True
@@ -86,6 +94,7 @@ def cmd_scan(cfg: dict) -> int:
             "name": s.name,
             "preview": s.preview,
             "time": s.time_text,
+            "today": is_today_session(s),
         })
     print(json.dumps({"sessions": out}, ensure_ascii=False, indent=2))
     return 0
@@ -107,6 +116,8 @@ def cmd_read(cfg: dict) -> int:
 
     for real_name in groups:
         ok, msgs = wechat.read_chat(real_name, w)
+        if not ok or not msgs:   # 打不开，或今天这个群没有新消息，都不进摘要
+            continue
         cap = int(cfg.get("max_messages", 40))
         picked = [
             {"side": m.side, "sender": m.sender, "text": m.text,
@@ -117,6 +128,10 @@ def cmd_read(cfg: dict) -> int:
 
     for s in sess:
         if is_blocked(s.name, cfg) or is_ignored(s.name, cfg):
+            continue
+        if "文件传输助手" in s.name:   # 自己，不算「谁找你」
+            continue
+        if not is_today_session(s):
             continue
         if any(wechat.find_session([s], g) for g in groups):
             continue
