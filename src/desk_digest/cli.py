@@ -133,11 +133,32 @@ def cmd_read(cfg: dict) -> int:
             continue
         if "文件传输助手" in s.name:   # 自己，不算「谁找你」
             continue
+        if re.search(r"(群|通知|助手|公众号|服务号|订阅号)$", s.name):
+            continue                 # 群和服务号不是「人找我」
         if not is_today_session(s):
             continue
         if any(wechat.find_session([s], g) for g in groups):
             continue
         result["others"].append({"name": s.name, "preview": s.preview, "time": s.time_text})
+
+    # QQ：只读已经打开的聊天窗口（QQ 对合成输入有防护，点不动列表）
+    if cfg.get("qq", True):
+        try:
+            from . import qq
+            for g in qq.read_all_open(cfg.get("qq_groups") or None):
+                if is_blocked(g["name"], cfg):
+                    continue
+                cap = int(cfg.get("max_messages", 40))
+                result.setdefault("qq_groups", []).append({
+                    "name": g["name"],
+                    "messages": [
+                        {"side": m.side, "sender": m.sender, "text": m.text,
+                         "action": hit_action(m.text)}
+                        for m in g["messages"][-cap:]
+                    ],
+                })
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] QQ 读取失败：{e}", file=sys.stderr)
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

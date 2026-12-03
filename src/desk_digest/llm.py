@@ -88,6 +88,11 @@ def _raw_to_text(raw: dict) -> str:
             lines.append(f"{who}: {m['text']}")
     for o in raw.get("others", []):
         lines.append(f"【私聊】{o['name']}（{o.get('time','')}）: {o.get('preview','')}")
+    for g in raw.get("qq_groups", []):
+        lines.append(f"【QQ群】{g['name']}")
+        for m in g.get("messages", []):
+            who = m.get("sender") or ("我" if m.get("side") == "self" else "（发言人未知）")
+            lines.append(f"{who}: {m['text']}")
     return "\n".join(lines)
 
 

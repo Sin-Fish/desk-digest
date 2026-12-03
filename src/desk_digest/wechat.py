@@ -209,7 +209,8 @@ def open_chat(name: str, w: Window | None = None, wait: float = 1.2) -> bool:
 
         key = name.replace(" ", "")
         for attempt in range(2):
-            win.click(target.x, target.y)
+            if not win.click_in(w.hwnd, target.x, target.y)[0]:
+                return False
             time.sleep(wait if attempt == 0 else 0.9)
             head = _header_text(w)
             if key in head.replace(" ", ""):
@@ -256,7 +257,8 @@ _SEP = re.compile(
     r"^(?:(?P<y>\d{4})年)?(?:(?P<m>\d{1,2})月(?P<d>\d{1,2})日|(?P<rel>昨天|前天))?"
     r"\s*(?P<hh>\d{1,2})[：:](?P<mm>\d{2})$"
 )
-_SLASH = re.compile(r"^(?P<m>\d{1,2})/(?P<d>\d{1,2})$")
+_SLASH = re.compile(r"^(?:(?P<y>\d{4})/)?(?P<m>\d{1,2})/(?P<d>\d{1,2})$")
+_WEEK = re.compile(r"^星期(?P<w>[一二三四五六日天])\s*(?P<hh>\d{1,2})[：:](?P<mm>\d{2})$")
 
 
 def parse_day(text: str, today: "date | None" = None):
@@ -267,10 +269,19 @@ def parse_day(text: str, today: "date | None" = None):
     t = (text or "").replace(" ", "")
     if not t:
         return None
+    m = _WEEK.match(t)
+    if m:
+        idx = "一二三四五六日".find(m.group("w"))
+        if m.group("w") == "天":
+            idx = 6
+        if idx < 0:
+            return None
+        delta = (today.weekday() - idx) % 7
+        return today - timedelta(days=delta)
     m = _SLASH.match(t)
     if m:
         try:
-            return date(today.year, int(m.group("m")), int(m.group("d")))
+            return date(int(m.group("y") or today.year), int(m.group("m")), int(m.group("d")))
         except ValueError:
             return None
     m = _SEP.match(t)
@@ -417,7 +428,8 @@ def send_to_file_helper(text: str, w: Window | None = None,
     # 输入框在聊天区底部偏上（下面是表情/文件/发送工具栏）
     ix = w.left + int(w.width * 0.62)
     iy = w.top + int(w.height * 0.83)
-    win.click(ix, iy)
+    if not win.click_in(w.hwnd, ix, iy)[0]:
+        return False, "输入框被别的窗口挡住"
     time.sleep(0.3)
     win.hotkey("ctrl+a")          # 清掉残留草稿
     time.sleep(0.15)

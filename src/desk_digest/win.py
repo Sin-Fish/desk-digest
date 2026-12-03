@@ -272,6 +272,47 @@ def click(x: int, y: int, double: bool = False) -> str:
     return f"clicked ({x},{y})"
 
 
+def pid_of(hwnd: int) -> int:
+    pid = wt.DWORD()
+    _u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def window_at(x: int, y: int) -> int:
+    class POINT(ctypes.Structure):
+        _fields_ = [("x", wt.LONG), ("y", wt.LONG)]
+    p = POINT(int(x), int(y))
+    h = _u.WindowFromPoint(p)
+    return _u.GetAncestor(h, 2) or h  # GA_ROOT
+
+
+def raise_window(hwnd: int) -> None:
+    HWND_TOPMOST = -1
+    SWP_NOMOVE = 0x0002
+    SWP_NOSIZE = 0x0001
+    SWP_SHOWWINDOW = 0x0040
+    _u.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+    _u.SetForegroundWindow(hwnd)
+    time.sleep(0.25)
+
+
+def click_in(hwnd: int, x: int, y: int, double: bool = False) -> tuple[bool, str]:
+    """只在目标窗口确实位于该点最上层时才点击，避免误触别的程序。"""
+    top = window_at(x, y)
+    raised = False
+    if top != hwnd:
+        raise_window(hwnd)
+        raised = True
+        top = window_at(x, y)
+    if top != hwnd:
+        return False, f"该坐标被别的窗口挡住（{hex(top)} != {hex(hwnd)}），拒绝点击"
+    click(x, y, double)
+    if raised:
+        _u.SetWindowPos(hwnd, -2, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_NOTOPMOST，避免把窗口永久置顶
+    return True, "ok"
+
+
 _k32 = ctypes.windll.kernel32
 _k32.GlobalAlloc.restype = ctypes.c_void_p
 _k32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]

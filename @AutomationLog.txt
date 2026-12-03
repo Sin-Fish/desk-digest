@@ -1,0 +1,1 @@
+2026-12-03 16:13:27.180 qq19.py[9] walk -> Find Control Timeout(10s): {Name: 'QQ', ControlType: WindowControl}
