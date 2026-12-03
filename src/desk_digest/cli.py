@@ -1,0 +1,221 @@
+# -*- coding: utf-8 -*-
+"""命令行入口。
+
+  desk-digest scan                  # 读会话列表（零点击）
+  desk-digest read                  # 打开白名单群，读正文
+  desk-digest json                  # scan+read，落到 raw-YYYY-MM-DD.json
+  desk-digest markdown              # 由 raw json 生成朴素日报
+  desk-digest send <file>           # 发到文件传输助手
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from . import wechat, win
+
+DEFAULT_CFG = {
+    "wechat_window": "微信",
+    "groups": [],
+    "blacklist": ["小汉堡"],
+    "ignore": ["公众号", "服务号", "微信支付", "腾讯新闻", "订阅号"],
+    "out_dir": "daily",
+    "max_messages": 40,
+}
+
+ACTION_HINTS = [
+    "请问", "麻烦", "请", "需要", "截止", "之前", "尽快", "报名", "确认",
+    "开会", "会议", "交", "提交", "填", "签到", "集合", "几点", "时间",
+    "注意", "通知", "重要", "紧急", "记得", "别忘", "回复",
+]
+
+
+def load_cfg(path: str | None) -> dict:
+    cfg = dict(DEFAULT_CFG)
+    p = Path(path or "config.json")
+    if p.exists():
+        cfg.update(json.loads(p.read_text(encoding="utf-8-sig")))
+    return cfg
+
+
+def is_blocked(name: str, cfg: dict) -> bool:
+    """黑名单必须对 OCR 误差鲁棒：宁可多挡，不可漏挡。"""
+    for b in cfg.get("blacklist", []):
+        if not b:
+            continue
+        if b in name or wechat.similar(name, b) >= 0.35:
+            return True
+    return False
+
+
+def is_ignored(name: str, cfg: dict) -> bool:
+    for n in cfg.get("ignore", []):
+        if n and (n in name or wechat.similar(name, n) >= 0.75):
+            return True
+    return False
+
+
+def hit_action(text: str) -> bool:
+    if re.search(r"[?？]", text):
+        return True
+    if re.search(r"https?://", text):
+        return True
+    if re.search(r"[¥￥]\s*\d", text):
+        return True
+    return any(h in text for h in ACTION_HINTS)
+
+
+def cmd_scan(cfg: dict) -> int:
+    w = wechat.open_window(cfg["wechat_window"])
+    if not w:
+        print(json.dumps({"error": "找不到微信窗口"}, ensure_ascii=False))
+        return 2
+    sess = wechat.sessions(w)
+    out = []
+    for s in sess:
+        if is_blocked(s.name, cfg):
+            continue  # 黑名单：连名字都不输出
+        if is_ignored(s.name, cfg):
+            continue
+        out.append({
+            "name": s.name,
+            "preview": s.preview,
+            "time": s.time_text,
+        })
+    print(json.dumps({"sessions": out}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_read(cfg: dict) -> int:
+    w = wechat.open_window(cfg["wechat_window"])
+    if not w:
+        print(json.dumps({"error": "找不到微信窗口"}, ensure_ascii=False))
+        return 2
+    result = {"groups": [], "others": []}
+    sess = wechat.sessions(w)
+
+    groups = []
+    for name in cfg.get("groups", []):
+        s = wechat.find_session(sess, name)
+        if s and not is_blocked(s.name, cfg):
+            groups.append(s.name)
+
+    for real_name in groups:
+        ok, msgs = wechat.read_chat(real_name, w)
+        cap = int(cfg.get("max_messages", 40))
+        picked = [
+            {"side": m.side, "sender": m.sender, "text": m.text,
+             "action": hit_action(m.text)}
+            for m in msgs[-cap:]
+        ]
+        result["groups"].append({"name": real_name, "ok": ok, "messages": picked})
+
+    for s in sess:
+        if is_blocked(s.name, cfg) or is_ignored(s.name, cfg):
+            continue
+        if any(wechat.find_session([s], g) for g in groups):
+            continue
+        result["others"].append({"name": s.name, "preview": s.preview, "time": s.time_text})
+
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _out_dir(cfg: dict) -> Path:
+    d = Path(cfg.get("out_dir") or "daily")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def cmd_json(cfg: dict) -> int:
+    import io
+    from contextlib import redirect_stdout
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        cmd_read(cfg)
+    data = json.loads(buf.getvalue())
+    data["generated_at"] = datetime.now().isoformat(timespec="seconds")
+    p = _out_dir(cfg) / f"raw-{datetime.now():%Y-%m-%d}.json"
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(p)
+    return 0
+
+
+def cmd_markdown(cfg: dict) -> int:
+    d = _out_dir(cfg)
+    raw = d / f"raw-{datetime.now():%Y-%m-%d}.json"
+    if not raw.exists():
+        print(f"没有 {raw}", file=sys.stderr)
+        return 2
+    data = json.loads(raw.read_text(encoding="utf-8"))
+
+    lines = [f"# {datetime.now():%Y-%m-%d} 摘报", ""]
+    lines.append("## 要处理")
+    n = 0
+    for g in data.get("groups", []):
+        for m in g.get("messages", []):
+            if m.get("action"):
+                n += 1
+                lines.append(f"- [{g['name']}] {m['text']}")
+    if not n:
+        lines.append("- （今天没有明显需要你动手的）")
+
+    lines += ["", "## 谁找你"]
+    for o in data.get("others", []):
+        lines.append(f"- {o['name']} 找你")
+
+    lines += ["", "## 群速览"]
+    for g in data.get("groups", []):
+        head = " / ".join(m["text"] for m in g.get("messages", [])[-3:])
+        lines.append(f"- {g['name']}: {head}")
+
+    md = "\n".join(lines) + "\n"
+    p = d / f"{datetime.now():%Y-%m-%d}.md"
+    p.write_text(md, encoding="utf-8")
+    print(p)
+    return 0
+
+
+def cmd_send(cfg: dict, path: str, verify_only: bool = False) -> int:
+    text = Path(path).read_text(encoding="utf-8")
+    ok, msg = wechat.send_to_file_helper(text, verify_only=verify_only)
+    print(json.dumps({"ok": ok, "detail": msg}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="desk-digest")
+    ap.add_argument("-c", "--config", default=None)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("scan")
+    sub.add_parser("read")
+    sub.add_parser("json")
+    sub.add_parser("markdown")
+    sp = sub.add_parser("send")
+    sp.add_argument("file")
+    sp.add_argument("--verify-only", action="store_true")
+
+    a = ap.parse_args(argv)
+    cfg = load_cfg(a.config)
+    if a.cmd == "scan":
+        return cmd_scan(cfg)
+    if a.cmd == "read":
+        return cmd_read(cfg)
+    if a.cmd == "json":
+        return cmd_json(cfg)
+    if a.cmd == "markdown":
+        return cmd_markdown(cfg)
+    if a.cmd == "send":
+        return cmd_send(cfg, a.file, a.verify_only)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

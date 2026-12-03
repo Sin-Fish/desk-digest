@@ -1,0 +1,8 @@
+{
+  "wechat_window": "微信",
+  "groups": ["某个常用群", "另一个群"],
+  "blacklist": ["某个不想被读的人"],
+  "ignore": ["公众号", "服务号", "微信支付", "订阅号"],
+  "out_dir": "daily",
+  "max_messages": 40
+}

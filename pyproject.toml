@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "desk-digest"
+version = "0.1.0"
+description = "Read your desktop chat windows with Windows OCR and turn them into a short daily digest — no database, no hooks, no keys."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Sin-Fish" }]
+keywords = ["wechat", "ocr", "automation", "daily-digest", "windows"]
+classifiers = [
+  "Environment :: Win32 (MS Windows)",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Desktop Environment",
+]
+dependencies = [
+  "pillow>=10",
+  "mss>=9",
+  "winrt-runtime>=2",
+  "winrt-Windows.Globalization",
+  "winrt-Windows.Graphics.Imaging",
+  "winrt-Windows.Media.Ocr",
+  "winrt-Windows.Storage.Streams",
+  "winrt-Windows.Foundation",
+  "winrt-Windows.Foundation.Collections",
+]
+
+[project.scripts]
+desk-digest = "desk_digest.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
