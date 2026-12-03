@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """自绘锁屏：看起来像锁屏，实际只是盖了一层窗口。
 
 为什么不用 Windows 锁屏：锁屏后窗口读不到、点不了。
@@ -100,37 +100,90 @@ class LockScreen:
         self.canvas.pack(fill="both", expand=True)
         w = r.winfo_screenwidth()
         h = r.winfo_screenheight()
-        for i in range(60):
-            k = i / 60
-            col = f"#{int(11 + 18 * k):02x}{int(15 + 26 * k):02x}{int(20 + 34 * k):02x}"
-            self.canvas.create_rectangle(0, h * i / 60, w, h * (i + 1) / 60,
-                                         fill=col, outline="")
-
+        self._bg_image = None
+        if not self._draw_wallpaper(w, h):
+            for i in range(60):
+                k = i / 60
+                col = f"#{int(11 + 18 * k):02x}{int(15 + 26 * k):02x}{int(20 + 34 * k):02x}"
+                self.canvas.create_rectangle(0, h * i / 60, w, h * (i + 1) / 60,
+                                             fill=col, outline="")
+        # 暗化，保证白字能读
+        if not self._bg_image:
+            self.canvas.create_rectangle(0, 0, w, h, fill="#000000", stipple="gray25", outline="")
         self.clock = self.canvas.create_text(
-            w / 2, h * 0.32, text="", fill="#e8eef7",
-            font=("Segoe UI Variable Display", 72))
+            w / 2, h * 0.30, text="", fill="#ffffff",
+            font=("Segoe UI Variable Display", 96))
         self.date = self.canvas.create_text(
-            w / 2, h * 0.32 + 90, text="", fill="#9fb0c4",
-            font=("Segoe UI Variable Text", 22))
+            w / 2, h * 0.30 + 92, text="", fill="#d6dfea",
+            font=("Segoe UI Variable Text", 24))
 
         self.hint = self.canvas.create_text(
-            w / 2, h * 0.55,
-            text="首次使用：设置一个锁屏密码（两次）" if self.first_run else "输入密码解锁",
-            fill="#7d8ea3", font=("Segoe UI Variable Text", 14))
+            w / 2, h * 0.56,
+            text="首次使用：设置一个锁屏密码（两次）" if self.first_run else "输入密码",
+            fill="#e9f0f8", font=("Segoe UI Variable Text", 15))
 
-        self.entry = tk.Entry(r, show="●", justify="center",
-                              font=("Segoe UI", 18), bg="#1a232e", fg="#e8eef7",
-                              insertbackground="#e8eef7", relief="flat")
-        self.entry.place(relx=0.5, rely=0.62, anchor="center", width=320, height=44)
+        # 圆角输入框（Windows 11 的登录框是圆角浅灰）
+        bw, bh = 340, 46
+        self._box = self._round_rect(w / 2 - bw / 2, h * 0.62, w / 2 + bw / 2, h * 0.62 + bh,
+                                     radius=10, fill="#2a2f36", outline="#6b7684")
+        self.entry = tk.Entry(r, show="●", justify="left",
+                              font=("Segoe UI", 16), bg="#2a2f36", fg="#ffffff",
+                              insertbackground="#ffffff", relief="flat",
+                              highlightthickness=0, bd=0)
+        self.entry.place(x=w / 2 - bw / 2 + 16, y=h * 0.62 + 9, width=bw - 80, height=bh - 18)
         self.entry.bind("<Return>", self._try_unlock)
         self.entry.focus_force()
 
+        self.arrow = self.canvas.create_text(
+            w / 2 + bw / 2 - 26, h * 0.62 + bh / 2, text="→",
+            fill="#cfd8e3", font=("Segoe UI", 20))
+        self.canvas.tag_bind(self.arrow, "<Button-1>", self._try_unlock)
+
         self.msg = self.canvas.create_text(
-            w / 2, h * 0.68, text="", fill="#ff7b72",
+            w / 2, h * 0.70, text="", fill="#ff7b72",
             font=("Segoe UI Variable Text", 13))
 
         self._tick()
         self._poll_cmd()
+
+    def _round_rect(self, x1, y1, x2, y2, radius=10, **kw):
+        pts = [
+            x1 + radius, y1, x2 - radius, y1, x2, y1,
+            x2, y1 + radius, x2, y2 - radius, x2, y2,
+            x2 - radius, y2, x1 + radius, y2, x1, y2,
+            x1, y2 - radius, x1, y1 + radius, x1, y1,
+        ]
+        return self.canvas.create_polygon(pts, smooth=True, **kw)
+
+    def _draw_wallpaper(self, w, h) -> bool:
+        """用 lock-bg.* 当壁纸，等比铺满（cover）。返回是否成功。"""
+        try:
+            from PIL import Image, ImageTk
+        except Exception:  # noqa: BLE001
+            return False
+        cands = list(STATE_DIR.glob("lock-bg.*"))
+        if not cands:
+            return False
+        try:
+            img = Image.open(cands[0]).convert("RGB")
+        except Exception:  # noqa: BLE001
+            return False
+        sw, sh = img.size
+        scale = max(w / sw, h / sh)
+        nw, nh = int(sw * scale + 0.5), int(sh * scale + 0.5)
+        img = img.resize((nw, nh), Image.LANCZOS)
+        left = (nw - w) // 2
+        top = (nh - h) // 2
+        img = img.crop((left, top, left + w, top + h))
+        # 像 Windows 锁屏那样压暗一点，白字才清楚
+        try:
+            from PIL import ImageEnhance
+            img = ImageEnhance.Brightness(img).enhance(0.62)
+        except Exception:  # noqa: BLE001
+            pass
+        self._bg_image = ImageTk.PhotoImage(img)
+        self.canvas.create_image(0, 0, anchor="nw", image=self._bg_image)
+        return True
 
     def _tick(self):
         now = time.localtime()
@@ -233,6 +286,19 @@ def main(argv: list[str]) -> int:
             print("锁屏已经在跑了", file=sys.stderr)
             return 0
         LockScreen().run()
+        return 0
+    if len(argv) >= 3 and argv[1] == "set-wallpaper":
+        import shutil
+
+        src = Path(argv[2])
+        if not src.exists():
+            print(f"找不到 {src}", file=sys.stderr)
+            return 2
+        for old in STATE_DIR.glob("lock-bg.*"):
+            old.unlink(missing_ok=True)
+        dst = STATE_DIR / f"lock-bg{src.suffix.lower()}"
+        shutil.copyfile(src, dst)
+        print(f"壁纸已设置：{dst}")
         return 0
     if len(argv) >= 2 and argv[1] == "set-password":
         import getpass
