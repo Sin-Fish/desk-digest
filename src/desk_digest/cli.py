@@ -322,6 +322,20 @@ def cmd_butler(cfg: dict, send: bool = False) -> int:
     return 0
 
 
+def _screen_cmd(cmd: str) -> bool:
+    """给自绘锁屏下命令（收起/盖上），没在跑就忽略。"""
+    try:
+        from . import lock
+        st = lock.status()
+        if st.get("running") and lock._alive(st.get("pid", 0)):
+            lock.send(cmd)
+            time.sleep(1.2)
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def cmd_run(cfg: dict, send: bool = False) -> int:
     """完整一次：采集 → 日报 → 管家 → （可选）分别发送。"""
     from . import win
@@ -338,8 +352,25 @@ def cmd_run(cfg: dict, send: bool = False) -> int:
         print("screen locked, skip")
         return 3
 
-    raw_path = d / f"raw-{today}.json"
+    was_locked = False
+    try:
+        from . import lock
+        st = lock.status()
+        was_locked = st.get("running") and st.get("state") == "locked"
+    except Exception:  # noqa: BLE001
+        pass
 
+    if was_locked:
+        _screen_cmd("unlock")   # 收起自绘锁屏，让读取和点击能落在窗口上
+    try:
+        return _run_body(cfg, send, d, today, done_marker)
+    finally:
+        if was_locked:
+            _screen_cmd("lock")
+
+
+def _run_body(cfg: dict, send: bool, d: Path, today: str, done_marker: Path) -> int:
+    raw_path = d / f"raw-{today}.json"
     buf = io.StringIO()
     with redirect_stdout(buf):
         cmd_read(cfg)
@@ -390,6 +421,8 @@ def main(argv=None) -> int:
     sp3.add_argument("--send", action="store_true")
     sp4 = sub.add_parser("run")
     sp4.add_argument("--send", action="store_true")
+    sp5 = sub.add_parser("lock")
+    sp5.add_argument("args", nargs=argparse.REMAINDER)
 
     a = ap.parse_args(argv)
     cfg = load_cfg(a.config)
@@ -407,6 +440,9 @@ def main(argv=None) -> int:
         return cmd_butler(cfg, send=a.send)
     if a.cmd == "run":
         return cmd_run(cfg, send=a.send)
+    if a.cmd == "lock":
+        from . import lock
+        return lock.main(["lock", *(a.args or [])])
     return 2
 
 
