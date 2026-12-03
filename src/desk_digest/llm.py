@@ -93,6 +93,10 @@ def _raw_to_text(raw: dict) -> str:
         for m in g.get("messages", []):
             who = m.get("sender") or ("我" if m.get("side") == "self" else "（发言人未知）")
             lines.append(f"{who}: {m['text']}")
+    for n in raw.get("notifications", []):
+        lines.append(f"【通知·{n.get('app','')}】{n.get('title','')}（{n.get('time','')}）")
+        if n.get("text"):
+            lines.append(n["text"])
     return "\n".join(lines)
 
 

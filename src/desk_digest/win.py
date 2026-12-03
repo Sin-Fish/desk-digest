@@ -56,6 +56,28 @@ def find_window(substr: str) -> int | None:
     return None
 
 
+def find_window_any(substr: str) -> int | None:
+    """包括隐藏/最小化窗口。"""
+    res: list[int] = []
+
+    def cb(h, _l):
+        n = _u.GetWindowTextLengthW(h)
+        if n > 0:
+            b = ctypes.create_unicode_buffer(n + 1)
+            _u.GetWindowTextW(h, b, n + 1)
+            if substr in b.value:
+                res.append(h)
+        return True
+
+    _u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)(cb), 0)
+    return res[0] if res else None
+
+
+def restore_window(hwnd: int) -> None:
+    _u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    time.sleep(0.25)
+
+
 def rect(hwnd: int) -> tuple[int, int, int, int]:
     r = wt.RECT()
     _u.GetWindowRect(hwnd, ctypes.byref(r))

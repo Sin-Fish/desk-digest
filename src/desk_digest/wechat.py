@@ -90,8 +90,16 @@ class Window:
 def open_window(title: str = "微信") -> Window | None:
     h = win.find_window(title)
     if not h:
+        h = win.find_window_any(title)     # 最小化/隐藏到托盘
+        if h:
+            win.restore_window(h)
+    if not h:
         return None
-    return Window(title, h, win.rect(h))
+    box = win.rect(h)
+    if box[0] <= -30000:                    # 还在最小化状态
+        win.restore_window(h)
+        box = win.rect(h)
+    return Window(title, h, box)
 
 
 def ocr(w: Window, lang: str = "zh-Hans"):

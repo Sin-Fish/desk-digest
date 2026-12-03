@@ -160,6 +160,30 @@ def cmd_read(cfg: dict) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"[warn] QQ 读取失败：{e}", file=sys.stderr)
 
+    # 通知流：QQ 主面板点不动，只能靠系统通知兜底（内容会被应用截断）
+    if cfg.get("notifications", True):
+        try:
+            from . import notify
+            seen_text = set()
+            for g in result.get("groups", []) + result.get("qq_groups", []):
+                for m in g.get("messages", []):
+                    seen_text.add(m["text"][:20])
+            for n in notify.today_messages():
+                if is_blocked(" ".join(n.get("texts", [])), cfg):
+                    continue
+                title = n["texts"][0] if n.get("texts") else ""
+                body = n["texts"][1] if len(n.get("texts", [])) > 1 else ""
+                if body[:20] in seen_text:
+                    continue
+                result.setdefault("notifications", []).append({
+                    "app": n.get("app", ""),
+                    "title": title,
+                    "text": body,
+                    "time": n.get("local_time", ""),
+                })
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] 通知读取失败：{e}", file=sys.stderr)
+
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
