@@ -111,40 +111,111 @@ class LockScreen:
         if not self._bg_image:
             self.canvas.create_rectangle(0, 0, w, h, fill="#000000", stipple="gray25", outline="")
         self.clock = self.canvas.create_text(
-            w / 2, h * 0.30, text="", fill="#ffffff",
+            w / 2, h * 0.26, text="", fill="#ffffff",
             font=("Segoe UI Variable Display", 96))
         self.date = self.canvas.create_text(
-            w / 2, h * 0.30 + 92, text="", fill="#d6dfea",
+            w / 2, h * 0.26 + 92, text="", fill="#d6dfea",
             font=("Segoe UI Variable Text", 24))
 
-        self.hint = self.canvas.create_text(
-            w / 2, h * 0.56,
-            text="首次使用：设置一个锁屏密码（两次）" if self.first_run else "输入密码",
+        # 右下角状态图标（Windows 锁屏有的那几个）
+        icon_font = ("Segoe MDL2 Assets", 18)
+        self.icon_net = self.canvas.create_text(
+            w - 40, h - 34, text="\uE701", fill="#e9f0f8", font=icon_font)   # Wi-Fi
+        self.icon_acc = self.canvas.create_text(
+            w - 84, h - 34, text="\uE776", fill="#e9f0f8", font=icon_font)   # 无障碍
+        self.icon_pwr = self.canvas.create_text(
+            w - 128, h - 34, text="\uE7E8", fill="#e9f0f8", font=icon_font)  # 电源
+        self.canvas.tag_bind(self.icon_pwr, "<Button-1>", lambda e: None)
+        self.canvas.tag_bind(self.icon_net, "<Button-1>", lambda e: None)
+
+        # 初始状态：只有时钟和「点击任意处」
+        self.prompt = self.canvas.create_text(
+            w / 2, h * 0.62, text="点击任意位置或按任意键进入登录",
             fill="#e9f0f8", font=("Segoe UI Variable Text", 15))
+
+        # ---- 以下为登录区，初始隐藏 ----
+        self.hint = self.canvas.create_text(
+            w / 2, h * 0.58,
+            text="首次使用：设置一个锁屏密码（两次）" if self.first_run else "输入密码",
+            fill="#e9f0f8", font=("Segoe UI Variable Text", 15), state="hidden")
+
+        self.avatar_ring = self.canvas.create_oval(
+            w / 2 - 40, h * 0.42 - 40, w / 2 + 40, h * 0.42 + 40,
+            fill="#39424c", outline="#8b96a3", width=1, state="hidden")
+        self.avatar_text = self.canvas.create_text(
+            w / 2, h * 0.42, text="", fill="#ffffff",
+            font=("Segoe UI Variable Display", 32), state="hidden")
+        self.who = self.canvas.create_text(
+            w / 2, h * 0.42 + 58, text="", fill="#e9f0f8",
+            font=("Segoe UI Variable Text", 17), state="hidden")
 
         # 圆角输入框（Windows 11 的登录框是圆角浅灰）
         bw, bh = 340, 46
-        self._box = self._round_rect(w / 2 - bw / 2, h * 0.62, w / 2 + bw / 2, h * 0.62 + bh,
-                                     radius=10, fill="#2a2f36", outline="#6b7684")
+        self._box = self._round_rect(w / 2 - bw / 2, h * 0.645, w / 2 + bw / 2, h * 0.645 + bh,
+                                     radius=10, fill="#2a2f36", outline="#6b7684",
+                                     state="hidden")
         self.entry = tk.Entry(r, show="●", justify="left",
                               font=("Segoe UI", 16), bg="#2a2f36", fg="#ffffff",
                               insertbackground="#ffffff", relief="flat",
                               highlightthickness=0, bd=0)
-        self.entry.place(x=w / 2 - bw / 2 + 16, y=h * 0.62 + 9, width=bw - 80, height=bh - 18)
         self.entry.bind("<Return>", self._try_unlock)
-        self.entry.focus_force()
 
         self.arrow = self.canvas.create_text(
-            w / 2 + bw / 2 - 26, h * 0.62 + bh / 2, text="→",
-            fill="#cfd8e3", font=("Segoe UI", 20))
+            w / 2 + bw / 2 - 26, h * 0.645 + bh / 2, text="→",
+            fill="#cfd8e3", font=("Segoe UI", 20), state="hidden")
         self.canvas.tag_bind(self.arrow, "<Button-1>", self._try_unlock)
 
         self.msg = self.canvas.create_text(
-            w / 2, h * 0.70, text="", fill="#ff7b72",
-            font=("Segoe UI Variable Text", 13))
+            w / 2, h * 0.73, text="", fill="#ff7b72",
+            font=("Segoe UI Variable Text", 13), state="hidden")
+
+        self._signin_items = [self.hint, self.avatar_ring, self.avatar_text, self.who,
+                              self._box, self.arrow, self.msg]
+        self._activated = False
+        r.bind("<Button-1>", self._activate)
+        r.bind("<Key>", self._activate)
+        self._load_identity()
 
         self._tick()
         self._poll_cmd()
+
+    def _load_identity(self):
+        """头像和名字：有账户图片就用，没有就画个首字母。"""
+        name = os.environ.get("USERNAME", "")
+        try:
+            pic_dir = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "AccountPictures"
+            if pic_dir.exists():
+                pics = sorted(pic_dir.glob("*.jpg")) + sorted(pic_dir.glob("*.png"))
+                if pics:
+                    from PIL import Image, ImageTk, ImageDraw
+                    img = Image.open(pics[-1]).convert("RGB")
+                    img = img.resize((80, 80), Image.LANCZOS)
+                    mask = Image.new("L", (80, 80), 0)
+                    ImageDraw.Draw(mask).ellipse((0, 0, 80, 80), fill=255)
+                    out = Image.new("RGB", (80, 80), (42, 47, 54))
+                    out.paste(img, (0, 0), mask)
+                    self._avatar_img = ImageTk.PhotoImage(out)
+                    w, h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+                    self._avatar_photo = self.canvas.create_image(
+                        w / 2, h * 0.34, image=self._avatar_img, state="hidden")
+                    self._signin_items.append(self._avatar_photo)
+                    self.canvas.itemconfigure(self.avatar_ring, state="hidden")
+        except Exception:  # noqa: BLE001
+            pass
+        self.canvas.itemconfigure(self.avatar_text, text=(name[:1].upper() if name else "?"))
+        self.canvas.itemconfigure(self.who, text=name)
+
+    def _activate(self, _evt=None):
+        if self._activated:
+            return
+        self._activated = True
+        self.canvas.itemconfigure(self.prompt, state="hidden")
+        for item in self._signin_items:
+            self.canvas.itemconfigure(item, state="normal")
+        w = self.root.winfo_screenwidth()
+        h = self.root.winfo_screenheight()
+        self.entry.place(x=w / 2 - 340 / 2 + 16, y=h * 0.645 + 9, width=340 - 80, height=46 - 18)
+        self.entry.focus_force()
 
     def _round_rect(self, x1, y1, x2, y2, radius=10, **kw):
         pts = [
@@ -225,7 +296,13 @@ class LockScreen:
         self.root.deiconify()
         self.root.attributes("-topmost", True)
         self.visible = True
+        self._activated = False
+        self.entry.place_forget()
         self.entry.delete(0, "end")
+        for item in self._signin_items:
+            self.canvas.itemconfigure(item, state="hidden")
+        self.canvas.itemconfigure(self.prompt, state="normal")
+        self.canvas.itemconfigure(self.msg, text="")
         self._status("locked")
 
     def _status(self, state: str):
@@ -235,6 +312,8 @@ class LockScreen:
         }), encoding="utf-8")
 
     def _try_unlock(self, _evt=None):
+        if not self._activated and not self.first_run:
+            return
         pw = self.entry.get()
         if self.first_run:
             if not pw:
@@ -279,6 +358,13 @@ class LockScreen:
                     pass
 
 
+def _monitor_off() -> None:
+    HWND_BROADCAST = 0xFFFF
+    WM_SYSCOMMAND = 0x0112
+    SC_MONITORPOWER = 0xF170
+    ctypes.windll.user32.SendMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2)
+
+
 def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[1] == "run":
         st = status()
@@ -309,6 +395,16 @@ def main(argv: list[str]) -> int:
             return 2
         set_password(pw)
         print("密码已设置")
+        return 0
+    if len(argv) >= 2 and argv[1] == "now":
+        st = status()
+        if not st.get("running") or not _alive(st.get("pid", 0)):
+            print("锁屏进程没在跑", file=sys.stderr)
+            return 1
+        send("lock")
+        time.sleep(1.2)
+        _monitor_off()
+        print("已锁屏并关闭显示器")
         return 0
     if len(argv) >= 2 and argv[1] in ("lock", "unlock", "status"):
         if argv[1] == "status":
