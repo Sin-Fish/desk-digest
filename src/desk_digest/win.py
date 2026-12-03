@@ -300,8 +300,21 @@ def pid_of(hwnd: int) -> int:
     return pid.value
 
 
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+
+
+def idle_seconds() -> float:
+    """距离上一次键鼠输入过了多少秒。"""
+    li = _LASTINPUTINFO()
+    li.cbSize = ctypes.sizeof(_LASTINPUTINFO)
+    if not _u.GetLastInputInfo(ctypes.byref(li)):
+        return 0.0
+    now = ctypes.windll.kernel32.GetTickCount()
+    return max(0.0, (now - li.dwTime) / 1000.0)
+
+
 def is_locked() -> bool:
-    """当前会话是不是锁屏状态（锁屏时读屏会拿到黑图）。"""
     DESKTOP_SWITCHDESKTOP = 0x0100
     h = _u.OpenInputDesktop(0, False, DESKTOP_SWITCHDESKTOP)
     if not h:

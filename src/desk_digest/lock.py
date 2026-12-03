@@ -80,6 +80,8 @@ class LockScreen:
         self.root.title("Windows")
         self.root.configure(bg="#0b0f14")
         self.visible = True
+        self.idle_limit = float(os.environ.get("DESK_DIGEST_IDLE_LOCK", "600"))
+        self._hold_until = 0.0
         self._build()
 
     def _build(self):
@@ -136,6 +138,14 @@ class LockScreen:
         wk = "一二三四五六日"[now.tm_wday]
         self.canvas.itemconfigure(self.date,
                                   text=time.strftime(f"%Y年%m月%d日 星期{wk}", now))
+        # 空闲到点自动盖上（相当于屏保）。日报跑的时候会 hold 一段时间。
+        if not self.visible and time.time() > self._hold_until:
+            try:
+                from .win import idle_seconds
+                if idle_seconds() >= self.idle_limit:
+                    self.show()
+            except Exception:  # noqa: BLE001
+                pass
         self.root.after(1000, self._tick)
 
     def _poll_cmd(self):
@@ -144,8 +154,10 @@ class LockScreen:
                 cmd = CMD_FILE.read_text(encoding="utf-8").strip()
                 CMD_FILE.unlink(missing_ok=True)
                 if cmd == "unlock":
+                    self._hold_until = time.time() + 900   # 15 分钟内不要再自动盖回去
                     self.hide()
                 elif cmd == "lock":
+                    self._hold_until = 0.0
                     self.show()
         except Exception:  # noqa: BLE001
             pass
