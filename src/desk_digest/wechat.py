@@ -418,15 +418,26 @@ def send_to_file_helper(text: str, w: Window | None = None,
     ix = w.left + int(w.width * 0.62)
     iy = w.top + int(w.height * 0.83)
     win.click(ix, iy)
-    time.sleep(0.25)
+    time.sleep(0.3)
+    win.hotkey("ctrl+a")          # 清掉残留草稿
+    time.sleep(0.15)
+    win.hotkey("delete")
+    time.sleep(0.3)
+    if not _input_empty(w):
+        return False, "输入框没清空，放弃发送"
+
     win.type_text(text)
-    time.sleep(0.45)
+    time.sleep(0.5)
 
     # 回车前必须确认文字真的进了输入框，否则不发（避免空回车或发到别处）
-    probe = re.sub(r"\s+", "", text)[:12]
+    flat = re.sub(r"\s+", "", text)
     got = re.sub(r"\s+", "", _input_text(w))
-    if probe and probe not in got:
-        return False, f"输入框校验失败（期望含 {probe!r}，实际 {got[-40:]!r}）"
+    if not got or len(got) < 6:
+        return False, "输入框是空的，放弃发送"
+    # 输入框会滚到末尾，OCR 也有噪声 → 只要有任意一个 8 字窗口命中就算进去
+    hit = any(flat[i:i + 8] in got for i in range(max(1, len(flat) - 7)))
+    if not hit:
+        return False, f"输入框内容和日报对不上（读到 {got[-40:]!r}）"
 
     win.hotkey("enter")
     time.sleep(0.8)
@@ -439,3 +450,8 @@ def _input_text(w: Window) -> str:
     bottom = [ln for ln in lines if ln[2] > w.top + w.height - 260 and w.in_pane(ln[1])]
     bottom.sort(key=lambda t: t[2])
     return "".join(ln[0] for ln in bottom)
+
+
+def _input_empty(w: Window) -> bool:
+    t = re.sub(r"\s+", "", _input_text(w))
+    return not t or "开始说话" in t or "长按鼠标语音输入" in t or len(t) <= 3
