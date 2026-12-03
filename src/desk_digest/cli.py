@@ -324,8 +324,21 @@ def cmd_butler(cfg: dict, send: bool = False) -> int:
 
 def cmd_run(cfg: dict, send: bool = False) -> int:
     """完整一次：采集 → 日报 → 管家 → （可选）分别发送。"""
+    from . import win
+
     d = _out_dir(cfg)
-    raw_path = d / f"raw-{datetime.now():%Y-%m-%d}.json"
+    today = f"{datetime.now():%Y-%m-%d}"
+    done_marker = d / f".sent-{today}"
+
+    if send and done_marker.exists():
+        print("today already sent, skip")
+        return 0
+
+    if win.is_locked():
+        print("screen locked, skip")
+        return 3
+
+    raw_path = d / f"raw-{today}.json"
 
     buf = io.StringIO()
     with redirect_stdout(buf):
@@ -356,6 +369,7 @@ def cmd_run(cfg: dict, send: bool = False) -> int:
         print(json.dumps({"butler": {"ok": ok2, "detail": d2}}, ensure_ascii=False))
         if not ok2:
             return 1
+        done_marker.write_text(datetime.now().isoformat(timespec="seconds"), encoding="utf-8")
     return 0
 
 

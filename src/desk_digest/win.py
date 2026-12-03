@@ -300,6 +300,16 @@ def pid_of(hwnd: int) -> int:
     return pid.value
 
 
+def is_locked() -> bool:
+    """当前会话是不是锁屏状态（锁屏时读屏会拿到黑图）。"""
+    DESKTOP_SWITCHDESKTOP = 0x0100
+    h = _u.OpenInputDesktop(0, False, DESKTOP_SWITCHDESKTOP)
+    if not h:
+        return True
+    _u.CloseDesktop(h)
+    return False
+
+
 def window_at(x: int, y: int) -> int:
     class POINT(ctypes.Structure):
         _fields_ = [("x", wt.LONG), ("y", wt.LONG)]
