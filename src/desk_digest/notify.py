@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """监听 Windows 通知中心，把 QQ / 微信的推送攒成本地消息流。
 
 为什么用这个：QQ NT 主面板不接受任何合成输入，点不动也打不了字；
@@ -127,7 +127,7 @@ def today_messages(store: Path | None = None) -> list[dict]:
     return out
 
 
-def watch(interval: float = 3.0) -> None:
+def watch(interval: float = 8.0) -> None:
     """勤轮询。
 
     WinRT 的 add_notification_changed 在 Python 绑定下注册失败

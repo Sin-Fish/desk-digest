@@ -51,9 +51,15 @@ def list_windows(substr: str = "") -> list[tuple[int, str]]:
 
 
 def find_window(substr: str) -> int | None:
-    for h, _t in list_windows(substr):
-        return h
-    return None
+    """按标题找窗口。精确匹配优先——像 'NVIDIA' 会同时命中
+    'NVIDIA GeForce Overlay'（全屏浮层），子串匹配会选错。"""
+    exact = None
+    for h, t in list_windows(substr):
+        if t.strip() == substr.strip():
+            return h
+        if exact is None:
+            exact = h
+    return exact
 
 
 def find_window_any(substr: str) -> int | None:

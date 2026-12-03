@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes as wt
 import hashlib
 import json
 import os
 import sys
+import threading
 import time
 import tkinter as tk
 from pathlib import Path
@@ -176,8 +178,34 @@ class LockScreen:
         r.bind("<Key>", self._activate)
         self._load_identity()
 
+        self._start_hotkey()
         self._tick()
         self._poll_cmd()
+
+    def _start_hotkey(self):
+        """Ctrl+Alt+L：锁屏并关显示器（不依赖桌面快捷方式）。"""
+        def run():
+            u = ctypes.windll.user32
+            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x0001, 0x0002, 0x4000
+            if not u.RegisterHotKey(None, 1, MOD_ALT | MOD_CONTROL | MOD_NOREPEAT, ord("L")):
+                print("热键 Ctrl+Alt+L 注册失败（可能被占用）", file=sys.stderr)
+                return
+            msg = wt.MSG()
+            while u.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
+                if msg.message == 0x0312:      # WM_HOTKEY
+                    self.root.after(0, self._lock_and_off)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _lock_and_off(self):
+        self._hold_until = 0.0
+        self.show()
+        try:
+            self.root.update()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.35)
+        _monitor_off()
 
     def _load_identity(self):
         """头像和名字：有账户图片就用，没有就画个首字母。"""
