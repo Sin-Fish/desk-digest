@@ -12,3 +12,4 @@ config.json
 profile.md
 daily/
 *.log
+@AutomationLog.txt
