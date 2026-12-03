@@ -162,15 +162,34 @@ def cmd_json(cfg: dict) -> int:
     return 0
 
 
-def cmd_markdown(cfg: dict) -> int:
+def cmd_markdown(cfg: dict, use_llm: bool = True) -> int:
     d = _out_dir(cfg)
-    raw = d / f"raw-{datetime.now():%Y-%m-%d}.json"
-    if not raw.exists():
-        print(f"没有 {raw}", file=sys.stderr)
+    raw_path = d / f"raw-{datetime.now():%Y-%m-%d}.json"
+    if not raw_path.exists():
+        print(f"没有 {raw_path}", file=sys.stderr)
         return 2
-    data = json.loads(raw.read_text(encoding="utf-8"))
+    data = json.loads(raw_path.read_text(encoding="utf-8-sig"))
 
-    lines = [f"# {datetime.now():%Y-%m-%d} 摘报", ""]
+    md = ""
+    if use_llm:
+        try:
+            from . import llm
+            md = llm.summarize(data, cfg)
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] LLM 校对失败，退回规则日报：{e}", file=sys.stderr)
+            md = ""
+    if not md:
+        md = _rule_markdown(data)
+
+    md = f"# {datetime.now():%Y-%m-%d} 摘报\n\n" + md.strip() + "\n"
+    p = d / f"{datetime.now():%Y-%m-%d}.md"
+    p.write_text(md, encoding="utf-8")
+    print(p)
+    return 0
+
+
+def _rule_markdown(data: dict) -> str:
+    lines = []
     lines.append("## 要处理")
     n = 0
     for g in data.get("groups", []):
@@ -206,10 +225,7 @@ def cmd_markdown(cfg: dict) -> int:
             lines.append(f"- {g['name']} | {head}{t}")
 
     md = "\n".join(lines) + "\n"
-    p = d / f"{datetime.now():%Y-%m-%d}.md"
-    p.write_text(md, encoding="utf-8")
-    print(p)
-    return 0
+    return md
 
 
 def cmd_send(cfg: dict, path: str, verify_only: bool = False) -> int:
@@ -227,10 +243,11 @@ def main(argv=None) -> int:
     sub.add_parser("scan")
     sub.add_parser("read")
     sub.add_parser("json")
-    sub.add_parser("markdown")
-    sp = sub.add_parser("send")
-    sp.add_argument("file")
-    sp.add_argument("--verify-only", action="store_true")
+    sp = sub.add_parser("markdown")
+    sp.add_argument("--no-llm", action="store_true", help="跳过模型校对，只出规则日报")
+    sp2 = sub.add_parser("send")
+    sp2.add_argument("file")
+    sp2.add_argument("--verify-only", action="store_true")
 
     a = ap.parse_args(argv)
     cfg = load_cfg(a.config)
@@ -241,7 +258,7 @@ def main(argv=None) -> int:
     if a.cmd == "json":
         return cmd_json(cfg)
     if a.cmd == "markdown":
-        return cmd_markdown(cfg)
+        return cmd_markdown(cfg, use_llm=not a.no_llm)
     if a.cmd == "send":
         return cmd_send(cfg, a.file, a.verify_only)
     return 2

@@ -4,5 +4,11 @@
   "blacklist": ["某个不想被读的人"],
   "ignore": ["公众号", "服务号", "微信支付", "订阅号"],
   "out_dir": "daily",
-  "max_messages": 40
+  "max_messages": 40,
+  "llm": {
+    "backend": "opencode",
+    "model": "",
+    "base_url": "https://api.deepseek.com",
+    "api_key_env": "DEEPSEEK_API_KEY"
+  }
 }

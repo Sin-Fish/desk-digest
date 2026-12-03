@@ -53,7 +53,30 @@ PrintWindow(SW_RENDERFULLCONTENT)   →   PIL Image
         ↓
    本地规则预筛（问句、@、时间、金额、链接、文件）
         ↓
-   可选：把候选交给 LLM 总结
+   LLM 校对 + 三行摘要（可关）
+```
+
+## 校对这一步为什么必须有
+
+Windows 自带 OCR 对中文小字号会拆偏旁，实测：
+
+| OCR 输出 | 实际 |
+| --- | --- |
+| 学校系统无氵去上传 | 无法上传 |
+| 提父至 | 提交至 |
+| dfxzyq@126℃om | dfxzyq@126.com |
+| 《关于亻抛子2026年…》 | 《关于做好2026年…》 |
+
+调缩放比例压不干净。所以最后一步把原文交给模型，让它按上下文还原，
+同时压成三块。模型只做「改写 + 摘录」，提示词里明确禁止编造原文没有的文件名、链接、金额。
+
+三种后端：
+
+```json
+"llm": { "backend": "opencode" }                      // 复用本机 opencode 的模型配置，无需 key
+"llm": { "backend": "openai", "base_url": "https://api.deepseek.com",
+         "model": "deepseek-chat", "api_key_env": "DEEPSEEK_API_KEY" }
+"llm": { "backend": "none" }                          // 只出规则日报
 ```
 
 三个关键判断都是几何做的，不依赖像素模板：

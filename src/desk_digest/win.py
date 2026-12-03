@@ -364,3 +364,15 @@ def hotkey(keys: str) -> str:
     for c in reversed(codes):
         _u.keybd_event(c, 0, 2, 0)
     return f"hotkey {keys}"
+
+
+def scroll(amount: int, x: int | None = None, y: int | None = None) -> str:
+    """滚轮：正数向上、负数向下。amount 是「格」数（每格 120）。"""
+    if x is not None and y is not None:
+        _u.SetCursorPos(int(x), int(y))
+        time.sleep(0.05)
+    step = 120 * (1 if amount > 0 else -1)
+    for _ in range(abs(int(amount))):
+        _u.mouse_event(0x0800, 0, 0, step, 0)  # MOUSEEVENTF_WHEEL
+        time.sleep(0.03)
+    return f"scrolled {amount}"

@@ -218,24 +218,27 @@ def open_chat(name: str, w: Window | None = None, wait: float = 1.2) -> bool:
                 break   # 窗口没反应（被遮挡/未渲染），不要反复点
         return False
 
-    # 会话不在可见区（列表被滚动过）→ 用搜索框找人
-    sx = w.left + int(w.LIST_W * 0.45)
-    sy = w.top + 50
-    win.click(sx, sy)
-    time.sleep(0.3)
-    win.type_text(name)
-    time.sleep(1.1)
-    lines = win.ocr_window(w.title)
+    # 会话不在可见区（列表被滚动过）→ 先把列表滚回顶部再找
+    if not target:
+        win.scroll(30, w.left + int(w.LIST_W * 0.5), w.top + 400)
+        time.sleep(0.8)
+        sess = sessions(w)
+        target = find_session(sess, name)
+    if not target:
+        return False
+
+    if not (w.left <= target.x <= w.box[2] and w.top <= target.y <= w.box[3]):
+        return False
+
     key = name.replace(" ", "")
-    for t, x, y, ww, hh in sorted(lines, key=lambda z: z[2]):
-        if not w.in_list(x) or y < w.top + 90:
-            continue
-        cand = clean_name(t)
-        if len(cand) >= 2 and (key in cand or similar(cand, name) >= 0.6):
-            win.click(x + ww // 2, y + hh // 2)
-            time.sleep(1.1)
-            head = _header_text(w)
-            return key in head.replace(" ", "")
+    for attempt in range(2):
+        win.click(target.x, target.y)
+        time.sleep(wait if attempt == 0 else 0.9)
+        head = _header_text(w)
+        if key in head.replace(" ", ""):
+            return True
+        if not head:
+            break   # 窗口没反应（被遮挡/未渲染），不要反复点
     return False
 
 
