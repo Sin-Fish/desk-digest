@@ -216,6 +216,10 @@ class LockScreen:
 
 def main(argv: list[str]) -> int:
     if len(argv) >= 2 and argv[1] == "run":
+        st = status()
+        if st.get("running") and st.get("pid") != os.getpid() and _alive(st.get("pid", 0)):
+            print("锁屏已经在跑了", file=sys.stderr)
+            return 0
         LockScreen().run()
         return 0
     if len(argv) >= 2 and argv[1] == "set-password":
