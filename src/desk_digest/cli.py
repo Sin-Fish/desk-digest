@@ -177,18 +177,33 @@ def cmd_markdown(cfg: dict) -> int:
         for m in g.get("messages", []):
             if m.get("action"):
                 n += 1
-                lines.append(f"- [{g['name']}] {m['text']}")
+                who = m.get("sender") or ("我" if m.get("side") == "self" else "")
+                head = f"{who}: " if who else ""
+                t = m["text"] if len(m["text"]) <= 120 else m["text"][:120] + "…"
+                lines.append(f"- [{g['name']}] {head}{t}")
     if not n:
         lines.append("- （今天没有明显需要你动手的）")
 
     lines += ["", "## 谁找你"]
-    for o in data.get("others", []):
-        lines.append(f"- {o['name']} 找你")
+    others = data.get("others", [])
+    for o in others:
+        lines.append(f"- {o['name']} 找你" + (f"（{o['time']}）" if o.get("time") else ""))
+    if not others:
+        lines.append("- （没有）")
 
     lines += ["", "## 群速览"]
+    if not data.get("groups"):
+        lines.append("- （今天这些群没有新消息）")
     for g in data.get("groups", []):
-        head = " / ".join(m["text"] for m in g.get("messages", [])[-3:])
-        lines.append(f"- {g['name']}: {head}")
+        msgs = g.get("messages", [])
+        if not msgs:
+            lines.append(f"- {g['name']}: 今天没新消息")
+            continue
+        for m in msgs[-4:]:
+            who = m.get("sender") or ("我" if m.get("side") == "self" else "")
+            head = f"{who}: " if who else ""
+            t = m["text"] if len(m["text"]) <= 60 else m["text"][:60] + "…"
+            lines.append(f"- {g['name']} | {head}{t}")
 
     md = "\n".join(lines) + "\n"
     p = d / f"{datetime.now():%Y-%m-%d}.md"

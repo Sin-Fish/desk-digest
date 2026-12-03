@@ -269,10 +269,10 @@ def _is_time(text: str) -> bool:
 
 
 def read_pane(w: Window | None = None, today_only: bool = True) -> list[Message]:
-    """读当前聊天窗口正文，按行还原「谁说的」。
+    """读当前聊天窗口正文，按气泡合并，尽量还原「谁说的」。
 
-    today_only：只保留今天（按聊天里的日期分隔符判断），
-    避免把屏幕上的历史消息当成今天的通知。
+    微信 4.x 的长消息会整段居中排版，单行 x 会来回跳，
+    所以左右判断用「右边缘」而不是「起始 x」。
     """
     from datetime import date
 
@@ -287,42 +287,70 @@ def read_pane(w: Window | None = None, today_only: bool = True) -> list[Message]
     ]
     body.sort(key=lambda t: t[2])
 
-    mid = w.left + w.width * 0.60   # 气泡起始位置的分界：左气泡贴左，右气泡更靠右
+    right = w.box[2] - 40          # 自己发的气泡右侧对齐到这里附近
+    self_thr = right - 80
 
-    out: list[Message] = []
-    sender = ""
-    last_avatar_y = -999
-    cur_day = None  # 分隔符出现前，日期未知，一律不算今天
+    items: list[tuple] = []
+    pre: list[tuple] = []      # 第一个日期分隔符之前的内容，先存着
+    cur_day = None
     for t, x, y, ww, hh in body:
         t = (t or "").strip()
         if not t:
             continue
-        # 头像是 40px 以上的方块，OCR 常识别成 0/o
         if hh >= 40 and ww <= 90 and re.fullmatch(r"[0-9oO|]+", t):
-            last_avatar_y = y
-            continue
+            continue                       # 头像
         if t in _JUNK:
             continue
         if _is_time(t):
             d = parse_day(t, today)
             if d:
+                if cur_day is None and d == today:
+                    items.extend(pre)      # 顶部没有分隔符的块：下面就是今天 → 算今天
+                pre = []
                 cur_day = d
             continue
-        char_w = ww / max(len(t), 1)
-        # 群聊发言人：紧跟头像、字更小、很短
-        if (y - last_avatar_y) <= 30 and 3 <= len(t) <= 14 and char_w < 18:
-            sender = t
-            last_avatar_y = -999
-            continue
-        if today_only and cur_day != today:
+        if today_only:
+            if cur_day is None:
+                pre.append((t, x, y, ww, hh))
+            elif cur_day == today:
+                items.append((t, x, y, ww, hh))
+        else:
+            items.append((t, x, y, ww, hh))
+
+    out: list[Message] = []
+    pending: list[tuple] = []
+    sender = ""
+
+    def flush():
+        nonlocal pending, sender
+        if not pending:
+            return
+        text = "".join(p[0] for p in pending).strip()
+        x0 = pending[0][1]
+        r = max(p[1] + p[3] for p in pending)
+        if text:
+            out.append(Message(
+                text=text, x=x0, y=pending[0][2],
+                side="self" if r >= self_thr else "other",
+                sender=sender,
+            ))
             sender = ""
+        pending = []
+
+    for i, (t, x, y, ww, hh) in enumerate(items):
+        char_w = ww / max(len(t), 1)
+        nxt = items[i + 1] if i + 1 < len(items) else None
+        # 群聊发言人：单独一行、字号更小（行高 <=19）、很短，紧跟下面一个气泡
+        if (2 <= len(t) <= 8 and hh <= 19 and nxt and 0 < (nxt[2] - y) <= 50):
+            flush()
+            sender = t
             continue
-        out.append(Message(
-            text=t, x=x, y=y,
-            side="other" if x < mid else "self",
-            sender=sender,
-        ))
-        sender = ""
+        if pending and (y - pending[-1][2]) <= 34:
+            pending.append((t, x, y, ww, hh))
+        else:
+            flush()
+            pending = [(t, x, y, ww, hh)]
+    flush()
     return out
 
 
