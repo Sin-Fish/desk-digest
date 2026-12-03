@@ -2,7 +2,7 @@
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\run_daily.ps1
 param(
     [string]$Python = "python",
-    [switch]$NoSend
+    [switch]$Send
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,9 +34,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "markdown failed: $md" }
     Log "md: $md"
 
-    if (-not $NoSend) {
+    if ($Send) {
         $sent = & $Python -m desk_digest.cli send $md 2>&1
         Log "send: $sent"
+    }
+    else {
+        Log "send: skipped (加 -Send 才会发到文件传输助手)"
     }
 
     Log "done"

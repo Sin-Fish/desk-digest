@@ -192,25 +192,50 @@ def open_chat(name: str, w: Window | None = None, wait: float = 1.2) -> bool:
     w = w or open_window()
     if not w:
         return False
+    key = name.replace(" ", "")
+    if key in _header_text(w).replace(" ", ""):
+        return True   # 已经就在这个会话，不用点
+
     sess = sessions(w)
     target = find_session(sess, name)
-    if not target:
-        return False
 
     win.focus(w.title)
     if not _foreground_is(w):
         return False  # 抢不到前台就不点，避免误触其他窗口
 
-    if not (w.left <= target.x <= w.box[2] and w.top <= target.y <= w.box[3]):
+    if target:
+        if not (w.left <= target.x <= w.box[2] and w.top <= target.y <= w.box[3]):
+            return False
+
+        key = name.replace(" ", "")
+        for attempt in range(2):
+            win.click(target.x, target.y)
+            time.sleep(wait if attempt == 0 else 0.9)
+            head = _header_text(w)
+            if key in head.replace(" ", ""):
+                return True
+            if not head:
+                break   # 窗口没反应（被遮挡/未渲染），不要反复点
         return False
 
+    # 会话不在可见区（列表被滚动过）→ 用搜索框找人
+    sx = w.left + int(w.LIST_W * 0.45)
+    sy = w.top + 50
+    win.click(sx, sy)
+    time.sleep(0.3)
+    win.type_text(name)
+    time.sleep(1.1)
+    lines = win.ocr_window(w.title)
     key = name.replace(" ", "")
-    for attempt in range(3):
-        win.click(target.x, target.y)
-        time.sleep(wait if attempt == 0 else 0.9)
-        head = _header_text(w)
-        if key in head.replace(" ", ""):
-            return True
+    for t, x, y, ww, hh in sorted(lines, key=lambda z: z[2]):
+        if not w.in_list(x) or y < w.top + 90:
+            continue
+        cand = clean_name(t)
+        if len(cand) >= 2 and (key in cand or similar(cand, name) >= 0.6):
+            win.click(x + ww // 2, y + hh // 2)
+            time.sleep(1.1)
+            head = _header_text(w)
+            return key in head.replace(" ", "")
     return False
 
 
@@ -386,13 +411,28 @@ def send_to_file_helper(text: str, w: Window | None = None,
     if not _foreground_is(w):
         return False, "前台不是微信，放弃发送"
 
-    # 输入框在聊天区底部
-    ix = w.left + int(w.width * 0.68)
-    iy = w.top + w.height - 80
+    # 输入框在聊天区底部偏上（下面是表情/文件/发送工具栏）
+    ix = w.left + int(w.width * 0.62)
+    iy = w.top + int(w.height * 0.83)
     win.click(ix, iy)
     time.sleep(0.25)
     win.type_text(text)
-    time.sleep(0.35)
+    time.sleep(0.45)
+
+    # 回车前必须确认文字真的进了输入框，否则不发（避免空回车或发到别处）
+    probe = re.sub(r"\s+", "", text)[:12]
+    got = re.sub(r"\s+", "", _input_text(w))
+    if probe and probe not in got:
+        return False, f"输入框校验失败（期望含 {probe!r}，实际 {got[-40:]!r}）"
+
     win.hotkey("enter")
-    time.sleep(0.6)
+    time.sleep(0.8)
     return True, "已发送"
+
+
+def _input_text(w: Window) -> str:
+    """读聊天窗口底部的输入区文字，用来确认粘贴成功。"""
+    lines = win.ocr_window(w.title)
+    bottom = [ln for ln in lines if ln[2] > w.top + w.height - 260 and w.in_pane(ln[1])]
+    bottom.sort(key=lambda t: t[2])
+    return "".join(ln[0] for ln in bottom)
