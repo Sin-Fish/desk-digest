@@ -9,5 +9,6 @@ dist/
 
 # 个人配置与产出，不进仓库
 config.json
+profile.md
 daily/
 *.log

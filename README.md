@@ -35,12 +35,27 @@ desk-digest read
 # 落盘为 daily/raw-YYYY-MM-DD.json
 desk-digest json
 
-# 生成朴素日报 daily/YYYY-MM-DD.md
-desk-digest markdown
+# 日报（默认带模型校对）
+desk-digest markdown [--no-llm]
 
-# 发到微信"文件传输助手"
-desk-digest send daily/2026-12-03.md
+# 管家视角：只挑跟我有关、要我做事的（单独一条）
+desk-digest butler [--send]
+
+# 全套：采集 → 日报 → 管家 → 分别发到文件传输助手
+desk-digest run [--send]
 ```
+
+## 日报和管家是两条消息
+
+| | 日报 | 管家 |
+| --- | --- | --- |
+| 作用 | 今天发生了什么 | 跟你有关、要你做什么 |
+| 依据 | 只按原文 | 原文 + `profile.md`（你是谁、在关注什么） |
+| 例子 | 「12月8日截止，奖学金表交 dfxzyq@126.com」 | 「[关注] 23计算机1：班长通知奖学金评比，你之前在关注评优」 |
+| 没有内容时 | 「今天没有新消息」 | 「没有什么您需要关注的信息」 |
+
+`profile.md` 是纯文本，写清楚你在关注什么（找实习 / 比赛 / 毕业论文），
+管家就会按这个筛。改完下一次运行生效，不进仓库。
 
 ## 原理
 

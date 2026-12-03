@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """命令行入口。
 
   desk-digest scan                  # 读会话列表（零点击）
@@ -10,10 +10,12 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import sys
+from contextlib import redirect_stdout
 from datetime import datetime
 from pathlib import Path
 
@@ -229,10 +231,87 @@ def _rule_markdown(data: dict) -> str:
 
 
 def cmd_send(cfg: dict, path: str, verify_only: bool = False) -> int:
-    text = Path(path).read_text(encoding="utf-8")
+    text = Path(path).read_text(encoding="utf-8-sig")
     ok, msg = wechat.send_to_file_helper(text, verify_only=verify_only)
     print(json.dumps({"ok": ok, "detail": msg}, ensure_ascii=False))
     return 0 if ok else 1
+
+
+BUTLER_EMPTY = "没有什么您需要关注的信息"
+
+
+def _tidy(text: str) -> str:
+    return "\n".join(ln.rstrip() for ln in text.splitlines() if ln.strip())
+
+
+def cmd_butler(cfg: dict, send: bool = False) -> int:
+    """管家视角的单独一条：只挑跟我有关、需要我处理的事。"""
+    d = _out_dir(cfg)
+    raw_path = d / f"raw-{datetime.now():%Y-%m-%d}.json"
+    if not raw_path.exists():
+        print(f"没有 {raw_path}", file=sys.stderr)
+        return 2
+    data = json.loads(raw_path.read_text(encoding="utf-8-sig"))
+
+    try:
+        from . import llm
+        text = llm.butler(data, cfg).strip()
+        text = _tidy(text)
+    except Exception as e:  # noqa: BLE001
+        print(f"[warn] 管家判断失败：{e}", file=sys.stderr)
+        return 1
+
+    if not text:
+        text = BUTLER_EMPTY
+    if not text.startswith("【管家】"):
+        text = "【管家】\n" + text
+
+    p = d / f"{datetime.now():%Y-%m-%d}-管家.md"
+    p.write_text(text + "\n", encoding="utf-8")
+    print(p)
+
+    if send:
+        ok, detail = wechat.send_to_file_helper(text)
+        print(json.dumps({"ok": ok, "detail": detail}, ensure_ascii=False))
+        return 0 if ok else 1
+    return 0
+
+
+def cmd_run(cfg: dict, send: bool = False) -> int:
+    """完整一次：采集 → 日报 → 管家 → （可选）分别发送。"""
+    d = _out_dir(cfg)
+    raw_path = d / f"raw-{datetime.now():%Y-%m-%d}.json"
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        cmd_read(cfg)
+    data = json.loads(buf.getvalue())
+    data["generated_at"] = datetime.now().isoformat(timespec="seconds")
+    raw_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"raw: {raw_path}")
+
+    md_path = d / f"{datetime.now():%Y-%m-%d}.md"
+    if cmd_markdown(cfg) != 0:
+        return 1
+
+    from . import llm
+    butler_text = _tidy(llm.butler(data, cfg).strip() or BUTLER_EMPTY)
+    if not butler_text.startswith("【管家】"):
+        butler_text = "【管家】\n" + butler_text
+    butler_path = d / f"{datetime.now():%Y-%m-%d}-管家.md"
+    butler_path.write_text(butler_text + "\n", encoding="utf-8")
+    print(f"butler: {butler_path}")
+
+    if send:
+        ok1, d1 = wechat.send_to_file_helper(md_path.read_text(encoding="utf-8-sig"))
+        print(json.dumps({"digest": {"ok": ok1, "detail": d1}}, ensure_ascii=False))
+        if not ok1:
+            return 1
+        ok2, d2 = wechat.send_to_file_helper(butler_text)
+        print(json.dumps({"butler": {"ok": ok2, "detail": d2}}, ensure_ascii=False))
+        if not ok2:
+            return 1
+    return 0
 
 
 def main(argv=None) -> int:
@@ -248,6 +327,10 @@ def main(argv=None) -> int:
     sp2 = sub.add_parser("send")
     sp2.add_argument("file")
     sp2.add_argument("--verify-only", action="store_true")
+    sp3 = sub.add_parser("butler")
+    sp3.add_argument("--send", action="store_true")
+    sp4 = sub.add_parser("run")
+    sp4.add_argument("--send", action="store_true")
 
     a = ap.parse_args(argv)
     cfg = load_cfg(a.config)
@@ -261,6 +344,10 @@ def main(argv=None) -> int:
         return cmd_markdown(cfg, use_llm=not a.no_llm)
     if a.cmd == "send":
         return cmd_send(cfg, a.file, a.verify_only)
+    if a.cmd == "butler":
+        return cmd_butler(cfg, send=a.send)
+    if a.cmd == "run":
+        return cmd_run(cfg, send=a.send)
     return 2
 
 

@@ -5,6 +5,7 @@
   "ignore": ["公众号", "服务号", "微信支付", "订阅号"],
   "out_dir": "daily",
   "max_messages": 40,
+  "profile_file": "profile.md",
   "llm": {
     "backend": "opencode",
     "model": "",

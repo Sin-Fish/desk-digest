@@ -45,6 +45,37 @@ SYSTEM = """你是我的消息助理。下面是从微信桌面端用 OCR 读出
 5. 总共不超过 12 行。不要标题之外的解释，不要复述原文。
 """
 
+BUTLER = """你是我的生活助理。下面是我今天收到的消息原文（OCR 读出，可能有错字），
+以及「我的情况」——我关心什么、什么情况必须提醒我。
+
+你的任务：只挑出**我真的需要知道或动手**的事，像我私人助理一样提醒我。
+
+必须提醒的：
+1. 点名：消息里出现我的名字或 @我，并且要我做事
+2. 关注：和「我的情况」里正在关注的事直接相关的新信息
+3. 临近：3 天内截止的时间点
+4. 待回复：有人直接问我、等我答复
+5. 要操作：交钱、扫码、填表、点链接
+
+不要提醒的：群闲聊、广告、公众号推文、已经过去的事、和我无关的通知。
+
+输出格式，每行一条，最多 5 条：
+- [点名] 群名：内容
+- [关注] 群名：内容
+- [临近] 群名：内容
+- [待回复] 谁：内容
+- [要操作] 群名：内容
+
+要求：
+- 一句话说清楚「哪个群 + 谁 + 要我做什么 + 什么时候截止」
+- 有截止时间必须写出来
+- 没把握的加「可能是」
+- 修正常见 OCR 错字（无氵去→无法，提父→提交，℃om→.com）
+- 一条都没有时，只输出这句话，不要加别的：
+  没有什么您需要关注的信息
+- 不要输出别的解释
+"""
+
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -123,23 +154,42 @@ def _run_openai(prompt: str, body: str, conf: dict) -> str:
     return data["choices"][0]["message"]["content"].strip()
 
 
-def summarize(raw: dict, cfg: dict) -> str:
+def _call(prompt: str, body: str, cfg: dict) -> str:
     conf = cfg.get("llm") or {}
     backend = conf.get("backend", "opencode")
-    body = _raw_to_text(raw)
-
-    if not body.strip():
-        return "今天没有新消息。"
     if backend == "none":
         raise RuntimeError("llm.backend = none")
-
     if backend == "opencode":
-        out = _run_opencode(SYSTEM, body, conf.get("model"))
+        out = _run_opencode(prompt, body, conf.get("model"))
     elif backend == "openai":
-        out = _run_openai(SYSTEM, body, conf)
+        out = _run_openai(prompt, body, conf)
     else:
         raise RuntimeError(f"未知后端: {backend}")
-
     if not out:
         raise RuntimeError("模型返回空")
     return out
+
+
+def summarize(raw: dict, cfg: dict) -> str:
+    body = _raw_to_text(raw)
+    if not body.strip():
+        return "今天没有新消息。"
+    return _call(SYSTEM, body, cfg)
+
+
+def load_profile(cfg: dict) -> str:
+    p = Path(cfg.get("profile_file") or "profile.md")
+    if not p.exists():
+        return ""
+    return p.read_text(encoding="utf-8-sig").strip()
+
+
+def butler(raw: dict, cfg: dict) -> str:
+    """管家视角：只挑跟我有关、需要我处理的事。没有就说没有。"""
+    profile = load_profile(cfg)
+    body = _raw_to_text(raw)
+    if not body.strip():
+        return "没有什么您需要关注的信息"
+    if profile:
+        body = f"===== 我的情况 =====\n{profile}\n\n===== 今天的消息 =====\n{body}"
+    return _call(BUTLER, body, cfg)

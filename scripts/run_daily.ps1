@@ -1,5 +1,5 @@
-# 每天跑一次：读屏 -> 落盘 -> 生成日报 -> 发到文件传输助手
-# 用法：powershell -ExecutionPolicy Bypass -File scripts\run_daily.ps1
+# 每天跑一次：采集 -> 日报 -> 管家 -> （可选）分别发到文件传输助手
+# 用法：powershell -ExecutionPolicy Bypass -File scripts\run_daily.ps1 -Python <python.exe> [-Send]
 param(
     [string]$Python = "python",
     [switch]$Send
@@ -25,23 +25,15 @@ function Log($msg) {
 
 try {
     Log "start"
-
-    $raw = & $Python -m desk_digest.cli json 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "collect failed: $raw" }
-    Log "raw: $raw"
-
-    $md = & $Python -m desk_digest.cli markdown 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "markdown failed: $md" }
-    Log "md: $md"
-
+    $ErrorActionPreference = "Continue"
     if ($Send) {
-        $sent = & $Python -m desk_digest.cli send $md 2>&1
-        Log "send: $sent"
+        $out = & $Python -m desk_digest.cli run --send 2>&1
+    } else {
+        $out = & $Python -m desk_digest.cli run 2>&1
     }
-    else {
-        Log "send: skipped (加 -Send 才会发到文件传输助手)"
-    }
-
+    $code = $LASTEXITCODE
+    Log ($out | Out-String).Trim()
+    if ($code -ne 0) { throw "run failed (exit $code)" }
     Log "done"
 }
 catch {
